@@ -1,50 +1,105 @@
 use crate::error::ShellError;
 
-pub fn parse(inp: &str) -> Result<(String, Vec<String>), ShellError> {
-    let mut parts = Vec::new();
-    let mut buf = String::new();
-    let mut opened: Option<char> = None;
-    let mut has_quotes = false;
+/// The result of a successful parse: command name + argument list.
+pub type ParsedCommand = (String, Vec<String>);
 
-    for ch in inp.chars() {
-        match ch {
-            ' ' => {
-                if opened.is_some() {
-                    buf.push(ch);
-                } else if !buf.is_empty() || has_quotes {
-                    parts.push(buf.clone());
-                    buf.clear();
-                    has_quotes = false;
-                }
-            }
+/// Tracks where the scanner is in the input stream.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum State {
+    /// Outside any quotes — whitespace delimits tokens.
+    Normal,
+    /// Inside `"…"` — whitespace is literal, single-quotes are literal.
+    InDoubleQuote,
+    /// Inside `'…'` — whitespace is literal, double-quotes are literal.
+    InSingleQuote,
+}
 
-            '"' | '\'' => {
-                match opened {
-                    None => {
-                        opened = Some(ch);
-                        has_quotes = true;
-                    }
-                    Some(q) if q == ch => {
-                        opened = None;
-                    }
-                    _ => buf.push(ch),
+/// Character-by-character state-machine parser.
+///
+/// * Returns `Ok(None)` for blank / whitespace-only input.
+/// * Returns `Ok(Some((cmd, args)))` on success.
+/// * Returns `Err` immediately if the input ends with an unclosed quote.
+///
+/// No continuation prompt is ever issued — unclosed quotes are a hard error.
+pub fn parse(input: &str) -> Result<Option<ParsedCommand>, ShellError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+
+    let mut tokens: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut state = State::Normal;
+    // Track whether the current token was opened by a quote (so that an
+    // empty quoted string like `""` still produces an empty-string token).
+    let mut token_has_quotes = false;
+
+    for ch in trimmed.chars() {
+        match state {
+            // ── Normal (unquoted) context ──────────────────────────
+            State::Normal => match ch {
+                '"' => {
+                    state = State::InDoubleQuote;
+                    token_has_quotes = true;
                 }
-            }
-            _ => {
-                buf.push(ch);
-            }
+                '\'' => {
+                    state = State::InSingleQuote;
+                    token_has_quotes = true;
+                }
+                ' ' | '\t' => {
+                    // Flush the current token (if any).
+                    if !current.is_empty() || token_has_quotes {
+                        tokens.push(std::mem::take(&mut current));
+                        token_has_quotes = false;
+                    }
+                    // Consecutive whitespace is silently skipped.
+                }
+                _ => {
+                    current.push(ch);
+                }
+            },
+
+            // ── Inside double quotes ───────────────────────────────
+            State::InDoubleQuote => match ch {
+                '"' => {
+                    // Closing double-quote → back to normal.
+                    state = State::Normal;
+                }
+                _ => {
+                    // Everything else (including `'`, spaces) is literal.
+                    current.push(ch);
+                }
+            },
+
+            // ── Inside single quotes ───────────────────────────────
+            State::InSingleQuote => match ch {
+                '\'' => {
+                    // Closing single-quote → back to normal.
+                    state = State::Normal;
+                }
+                _ => {
+                    // Everything else (including `"`, spaces) is literal.
+                    current.push(ch);
+                }
+            },
         }
     }
 
-    if opened.is_some() {
-        return Err(ShellError::one("osh", "Unclosed quote"));
+    // ── Post-loop: detect unclosed quotes ──────────────────────────
+    if state != State::Normal {
+        return Err(ShellError::UnclosedQuote);
     }
 
-    if !buf.is_empty() || has_quotes {
-        parts.push(buf);
+    // Flush any trailing token.
+    if !current.is_empty() || token_has_quotes {
+        tokens.push(current);
     }
 
-    let cmd = parts.remove(0);
+    // Guard (should be unreachable after the `is_empty()` check above).
+    if tokens.is_empty() {
+        return Ok(None);
+    }
 
-    Ok((cmd, parts))
+    let cmd = tokens.remove(0);
+    Ok(Some((cmd, tokens)))
 }

@@ -1,6 +1,7 @@
 use std::fmt;
 use std::io;
 
+#[derive(Debug)]
 pub struct CommandError {
     cmd: String,
     msg: String,
@@ -36,9 +37,12 @@ impl fmt::Display for CommandError {
     }
 }
 
+#[warn(dead_code)]
+#[derive(Debug)]
 pub enum ShellError {
     One(CommandError),
     Many(Vec<CommandError>),
+    UnclosedQuote, 
 }
 
 impl ShellError {
@@ -61,6 +65,7 @@ impl fmt::Display for ShellError {
                 }
                 Ok(())
             }
+            ShellError::UnclosedQuote => write!(f, "Syntax error: unclosed quote"),
         }
     }
 }

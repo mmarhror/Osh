@@ -1,87 +1,37 @@
-use std::io::{ Stdin, Stdout, Error, Write };
-use std::env;
-
-use crate::parser;
-use crate::commands;
+use std::io::{self, Stdout, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const CLEAR_ALL: &str = "\x1b[2J\x1b[3J\x1b[H";
-
-const BLUE: &str = "\x1b[38;2;97;175;239m";
-const GREEN: &str = "\x1b[32m";
 
 pub const BOLD: &str = "\x1b[1m";
 pub const RESET: &str = "\x1b[0m";
 
-use libc::{ tcgetattr, tcsetattr, termios, ECHO, ICANON, TCSANOW, STDIN_FILENO };
-use std::mem;
+/// Global flag set by the SIGINT handler.
+static SIGINT_RECEIVED: AtomicBool = AtomicBool::new(false);
 
-pub fn reset(out: &mut Stdout) -> Result<(), Error> {
+/// Install a SIGINT (Ctrl+C) handler that sets a flag instead of killing
+/// the shell.  Uses only `libc` + atomics — no external crates.
+pub fn install_signal_handler() {
+    unsafe {
+        libc::signal(
+            libc::SIGINT,
+            sigint_handler as *const () as libc::sighandler_t,
+        );
+    }
+}
+
+extern "C" fn sigint_handler(_sig: libc::c_int) {
+    SIGINT_RECEIVED.store(true, Ordering::SeqCst);
+}
+
+/// Atomically read and clear the SIGINT flag.
+/// Returns `true` if a SIGINT was received since the last call.
+pub fn take_sigint() -> bool {
+    SIGINT_RECEIVED.swap(false, Ordering::SeqCst)
+}
+
+/// Clear the terminal.
+pub fn reset(out: &mut Stdout) -> Result<(), io::Error> {
     print!("{CLEAR_ALL}");
     out.flush()
-}
-
-pub fn run(inp: &mut Stdin, out: &mut Stdout) -> Result<(), Error> {
-    let mut buf = String::new();
-
-    loop {
-        display_prompt(out)?;
-        let bytes = read(&inp, &mut buf)?;
-
-        if bytes == 0 {
-            break;
-        }
-
-        let input = buf.trim();
-        if input.is_empty() {
-            continue;
-        }
-
-        let (cmd, args) = match parser::parse(&input) {
-            Ok(parts) => parts,
-            Err(e) => {
-                eprintln!("{}", e);
-                continue;
-            }
-        };
-
-        if cmd == "exit" {
-            break;
-        }
-
-        if let Err(e) = commands::exec(&cmd, args) {
-            eprintln!("{}", e);
-        }
-    }
-
-    Ok(())
-}
-
-fn display_prompt(output: &mut Stdout) -> Result<(), Error> {
-    let p = match env::current_dir() {
-        Ok(path) => {
-            match env::var("HOME") {
-                Ok(home) if path.to_string_lossy() == home => { "~".to_string() }
-                _ => {
-                    let dir = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or("/".to_string());
-
-                    format!("~/{}", dir)
-                }
-            }
-        }
-        Err(_) => "?".to_string(),
-    };
-
-    print!("{BOLD}{BLUE}{}{RESET} {GREEN}➜{RESET} ", p);
-    output.flush()?;
-
-    Ok(())
-}
-
-fn read(input: &Stdin, buf: &mut String) -> Result<usize, Error> {
-    buf.clear();
-
-    input.read_line(buf)
 }
