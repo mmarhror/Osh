@@ -10,6 +10,7 @@ mod cp;
 mod mv;
 mod rm;
 mod ls;
+mod utils;
 
 pub fn exec(cmd: &str, args: Vec<String>) -> Result<(), ShellError> {
     match cmd {

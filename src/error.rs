@@ -16,14 +16,17 @@ impl CommandError {
     }
 
     pub fn new_io(cmd: &str, path: &str, e: &io::Error) -> Self {
-        let msg = match e.kind() {
-            io::ErrorKind::NotFound => format!("{}: No such file or directory", path),
-            io::ErrorKind::PermissionDenied => format!("{}: Permission denied", path),
-            io::ErrorKind::AlreadyExists => format!("{}: File exists", path),
-            io::ErrorKind::IsADirectory => format!("{}: Is a directory", path),
-            _ => format!("{}: {}", path, e),
-        };
-        CommandError::new(cmd, &msg)
+        CommandError::new(cmd, &format!("{}: {}", path, strerror(e)))
+    }
+}
+
+pub fn strerror(e: &io::Error) -> String {
+    match e.kind() {
+        io::ErrorKind::NotFound => "No such file or directory".to_string(),
+        io::ErrorKind::PermissionDenied => "Permission denied".to_string(),
+        io::ErrorKind::AlreadyExists => "File exists".to_string(),
+        io::ErrorKind::IsADirectory => "Is a directory".to_string(),
+        _ => e.to_string(),
     }
 }
 
