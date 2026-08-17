@@ -68,7 +68,7 @@ impl fmt::Display for ShellError {
                 }
                 Ok(())
             }
-            ShellError::UnclosedQuote => write!(f, "Syntax error: unclosed quote"),
+            ShellError::UnclosedQuote => write!(f, "osh: Syntax error: unclosed quote"),
         }
     }
 }
