@@ -1,101 +1,125 @@
 use crate::error::ShellError;
 
-/// The result of a successful parse: command name + argument list.
 pub type ParsedCommand = (String, Vec<String>);
 
-/// Tracks where the scanner is in the input stream.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum State {
-    /// Outside any quotes — whitespace delimits tokens.
     Normal,
-    /// Inside `"…"` — whitespace is literal, single-quotes are literal.
     InDoubleQuote,
-    /// Inside `'…'` — whitespace is literal, double-quotes are literal.
     InSingleQuote,
+    InBacktick,
 }
 
-/// Character-by-character state-machine parser.
-///
-/// * Returns `Ok(None)` for blank / whitespace-only input.
-/// * Returns `Ok(Some((cmd, args)))` on success.
-/// * Returns `Err` immediately if the input ends with an unclosed quote.
-///
-/// No continuation prompt is ever issued — unclosed quotes are a hard error.
 pub fn parse(input: &str) -> Result<Option<ParsedCommand>, ShellError> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() {
+    if input.trim().is_empty() {
         return Ok(None);
     }
 
     let mut tokens: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut state = State::Normal;
-    // Track whether the current token was opened by a quote (so that an
-    // empty quoted string like `""` still produces an empty-string token).
     let mut token_has_quotes = false;
+    let mut escape = false;
+    let mut line_continued = false;
 
-    for ch in trimmed.chars() {
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if escape {
+            if ch == '\n' {
+                line_continued = true;
+                escape = false;
+                continue;
+            }
+            if ch == '\r' {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                line_continued = true;
+                escape = false;
+                continue;
+            }
+
+            line_continued = false;
+            current.push(ch);
+            escape = false;
+            continue;
+        }
+
+        line_continued = false;
+
         match state {
-            // ── Normal (unquoted) context ──────────────────────────
-            State::Normal => match ch {
-                '"' => {
-                    state = State::InDoubleQuote;
-                    token_has_quotes = true;
-                }
-                '\'' => {
-                    state = State::InSingleQuote;
-                    token_has_quotes = true;
-                }
-                ' ' | '\t' => {
-                    // Flush the current token (if any).
-                    if !current.is_empty() || token_has_quotes {
-                        tokens.push(std::mem::take(&mut current));
-                        token_has_quotes = false;
+            State::Normal =>
+                match ch {
+                    '\\' => {
+                        escape = true;
                     }
-                    // Consecutive whitespace is silently skipped.
+                    '"' => {
+                        state = State::InDoubleQuote;
+                        token_has_quotes = true;
+                    }
+                    '\'' => {
+                        state = State::InSingleQuote;
+                        token_has_quotes = true;
+                    }
+                    '`' => {
+                        state = State::InBacktick;
+                        token_has_quotes = true;
+                        current.push('`');
+                    }
+                    ' ' | '\t' | '\n' | '\r' => {
+                        if !current.is_empty() || token_has_quotes {
+                            tokens.push(std::mem::take(&mut current));
+                            token_has_quotes = false;
+                        }
+                    }
+                    _ => {
+                        current.push(ch);
+                    }
                 }
-                _ => {
-                    current.push(ch);
+            State::InDoubleQuote =>
+                match ch {
+                    '\\' => {
+                        escape = true;
+                    }
+                    '"' => {
+                        state = State::Normal;
+                    }
+                    _ => current.push(ch),
                 }
-            },
-
-            // ── Inside double quotes ───────────────────────────────
-            State::InDoubleQuote => match ch {
-                '"' => {
-                    // Closing double-quote → back to normal.
-                    state = State::Normal;
+            State::InSingleQuote =>
+                match ch {
+                    '\'' => {
+                        state = State::Normal;
+                    }
+                    _ => current.push(ch), //
                 }
-                _ => {
-                    // Everything else (including `'`, spaces) is literal.
-                    current.push(ch);
+            State::InBacktick =>
+                match ch {
+                    '\\' => {
+                        escape = true;
+                    }
+                    '`' => {
+                        state = State::Normal;
+                        current.push('`');
+                    }
+                    _ => current.push(ch),
                 }
-            },
-
-            // ── Inside single quotes ───────────────────────────────
-            State::InSingleQuote => match ch {
-                '\'' => {
-                    // Closing single-quote → back to normal.
-                    state = State::Normal;
-                }
-                _ => {
-                    // Everything else (including `"`, spaces) is literal.
-                    current.push(ch);
-                }
-            },
         }
     }
 
-    // ── Post-loop: detect unclosed quotes ──────────────────────────
+    if escape || line_continued {
+        return Err(ShellError::UnclosedQuote);
+    }
+
     if state != State::Normal {
         return Err(ShellError::UnclosedQuote);
     }
 
-    // Flush any trailing token.
     if !current.is_empty() || token_has_quotes {
         tokens.push(current);
     }
 
-    // Guard (should be unreachable after the `is_empty()` check above).
     if tokens.is_empty() {
         return Ok(None);
     }
