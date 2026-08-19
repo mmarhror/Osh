@@ -24,6 +24,6 @@ pub fn exec(cmd: &str, args: Vec<String>) -> Result<(), ShellError> {
         "mv" => mv::run(args),
         "rm" => rm::run(args),
         "ls" => ls::run(args),
-        _ => Err(ShellError::one("osh", &format!("command not found: {}", cmd))),
+        _ => Err(ShellError::one("", &format!("Command '{}' not found", cmd))),
     }
 }
