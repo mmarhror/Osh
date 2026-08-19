@@ -6,6 +6,7 @@ use std::time::SystemTime;
 
 use libc;
 use chrono::{ DateTime, Local };
+use xattr;
 
 use crate::error::{ ShellError, CommandError };
 
@@ -80,7 +81,11 @@ impl Entry {
 
         let color = get_color(&ft, mode);
 
-        let long = if flags.long { Some(LongInfo::new(&path, &sym_meta, &ft)?) } else { None };
+        let long = if flags.long {
+            Some(LongInfo::new(&path, &sym_meta, &ft, flags.class)?)
+        } else {
+            None
+        };
 
         Ok(Entry {
             name,
@@ -96,8 +101,9 @@ impl Entry {
         let ind = self.indicator.map_or(String::new(), |c| c.to_string());
 
         format!(
-            "{} {:>nw$} {:<ow$} {:<gw$} {:>sw$} {} {}{}{}{}{}",
+            "{}{} {:>nw$} {:<ow$} {:<gw$} {:>sw$} {} {}{}{}{}{}",
             long.perms,
+            long.acl,
             long.nlink,
             long.owner,
             long.group,
@@ -114,40 +120,48 @@ impl Entry {
             sw = ws.size
         )
     }
+
+    fn sort_key(&self) -> String {
+        self.name
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>()
+            .to_lowercase()
+    }
 }
 
 struct LongInfo {
     blocks: u64,
     perms: String,
+    acl: char,
     nlink: u64,
     owner: String,
     group: String,
-    size: u64,
+    size: String,
     modified: String,
     target: String,
 }
 
 impl LongInfo {
-    fn new(path: &Path, meta: &fs::Metadata, ft: &fs::FileType) -> Result<Self, CommandError> {
+    fn new(
+        path: &Path,
+        meta: &fs::Metadata,
+        ft: &fs::FileType,
+        class: bool
+    ) -> Result<Self, CommandError> {
         let mode = meta.permissions().mode();
         let type_ch = get_type_char(&ft);
 
-        let target = if ft.is_symlink() {
-            fs::read_link(path)
-                .ok()
-                .map(|p| format!(" -> {}", p.to_string_lossy()))
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
+        let target = if ft.is_symlink() { get_target(path, class) } else { String::new() };
 
         Ok(LongInfo {
             blocks: meta.blocks(),
             perms: get_perms(mode, type_ch),
+            acl: get_acl(path),
             nlink: meta.nlink(),
             owner: get_owner(meta.uid()),
             group: get_group(meta.gid()),
-            size: meta.len(),
+            size: get_size(meta, ft),
             modified: get_time(
                 meta
                     .modified()
@@ -216,6 +230,14 @@ fn get_perms(mode: u32, type_ch: char) -> String {
     perms
 }
 
+fn get_acl(path: &Path) -> char {
+    match xattr::get(path, "system.posix_acl_access") {
+        // Ok(Some(data)) if data.len() > 28 => '+',
+        Ok(Some(data)) if data.len() > 28 => '+',
+        _ => ' ',
+    }
+}
+
 fn get_owner(uid: u32) -> String {
     unsafe {
         let pw = libc::getpwuid(uid);
@@ -235,6 +257,17 @@ fn get_group(gid: u32) -> String {
         }
 
         CStr::from_ptr((*gr).gr_name).to_string_lossy().to_string()
+    }
+}
+
+fn get_size(meta: &fs::Metadata, ft: &fs::FileType) -> String {
+    if ft.is_block_device() || ft.is_char_device() {
+        let rdev = meta.rdev();
+        let major = libc::major(rdev as i32);
+        let minor = libc::minor(rdev as i32);
+        format!("{}, {}", major, minor)
+    } else {
+        meta.len().to_string()
     }
 }
 
@@ -269,9 +302,7 @@ fn get_color(ft: &fs::FileType, mode: u32) -> &'static str {
 }
 
 fn get_indicator(ft: &fs::FileType, mode: u32) -> Option<char> {
-    if ft.is_symlink() {
-        Some('@')
-    } else if ft.is_dir() {
+    if ft.is_dir() {
         Some('/')
     } else if ft.is_fifo() {
         Some('|')
@@ -282,6 +313,37 @@ fn get_indicator(ft: &fs::FileType, mode: u32) -> Option<char> {
     } else {
         None
     }
+}
+
+fn get_target(path: &Path, classify: bool) -> String {
+    let link = match fs::read_link(path) {
+        Ok(p) => p,
+        Err(_) => {
+            return String::new();
+        }
+    };
+
+    let ind = if classify {
+        let resolved = if link.is_absolute() {
+            link.clone()
+        } else {
+            path.parent().unwrap_or(Path::new(".")).join(&link)
+        };
+
+        fs::metadata(&resolved)
+            .ok()
+            .and_then(|m| {
+                let ft = m.file_type();
+                let mode = m.permissions().mode();
+                get_indicator(&ft, mode)
+            })
+            .map(|c| c.to_string())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    format!(" -> {}{}", link.to_string_lossy(), ind)
 }
 
 // ===== Format =====
@@ -343,12 +405,6 @@ fn get_col_width(ents: &[Entry]) -> usize {
 }
 
 // Long
-struct Widths {
-    nlink: usize,
-    owner: usize,
-    group: usize,
-    size: usize,
-}
 
 fn print_long(ents: &[Entry]) {
     let widths = get_widths(ents);
@@ -356,6 +412,12 @@ fn print_long(ents: &[Entry]) {
     for ent in ents {
         println!("{}", ent.display_line(&widths));
     }
+}
+struct Widths {
+    nlink: usize,
+    owner: usize,
+    group: usize,
+    size: usize,
 }
 
 fn get_widths(ents: &[Entry]) -> Widths {
@@ -371,13 +433,12 @@ fn get_widths(ents: &[Entry]) -> Widths {
             w.nlink = w.nlink.max(long.nlink.to_string().len());
             w.owner = w.owner.max(long.owner.len());
             w.group = w.group.max(long.group.len());
-            w.size = w.size.max(long.size.to_string().len());
+            w.size = w.size.max(long.size.len());
         }
     }
 
     w
 }
-
 // ===== Run =====
 
 fn print_entries(ents: &[Entry], flags: &Flags, show_total: bool) {
@@ -439,7 +500,11 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
         if meta.file_type().is_dir() {
             match collect_dir(path, target.clone(), &flags) {
                 Ok(mut ents) => {
-                    ents.sort_by(|a, b| a.name.cmp(&b.name));
+                    ents.sort_by(|a, b| {
+                        let ka = a.sort_key();
+                        let kb = b.sort_key();
+                        ka.cmp(&kb).then_with(|| a.name.cmp(&b.name))
+                    });
                     dirs.push((target, ents));
                 }
                 Err(e) => errors.push(e),
@@ -462,7 +527,11 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
     let mut printed = false;
 
     if !files.is_empty() {
-        files.sort_by(|a, b| a.name.cmp(&b.name));
+        files.sort_by(|a, b| {
+            let ka = a.sort_key();
+            let kb = b.sort_key();
+            ka.cmp(&kb).then_with(|| a.name.cmp(&b.name))
+        });
         print_files(&files, &flags);
         printed = true;
     }
