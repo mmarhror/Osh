@@ -53,9 +53,9 @@ impl ShellError {
         ShellError::One(CommandError::new(cmd, msg))
     }
 
-    pub fn one_io(cmd: &str, path: &str, e: &io::Error) -> Self {
-        ShellError::One(CommandError::new_io(cmd, path, e))
-    }
+    // pub fn one_io(cmd: &str, path: &str, e: &io::Error) -> Self {
+    //     ShellError::One(CommandError::new_io(cmd, path, e))
+    // }
 }
 
 impl fmt::Display for ShellError {
