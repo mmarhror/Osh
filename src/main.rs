@@ -16,7 +16,7 @@ fn main() {
     let mut stdout = io::stdout();
 
     // Install the SIGINT handler so Ctrl+C doesn't kill the shell.
-    shell::install_signal_handler();
+    // shell::install_signal_handler();
 
     if let Err(e) = shell::reset(&mut stdout) {
         display_error(&format!("Failed to reset terminal: {}", e));
@@ -45,12 +45,6 @@ fn main() {
                 break;
             }
         };
-
-        if shell::take_sigint() {
-            println!();
-            buf.clear();
-            continue;
-        }
 
         if bytes == 0 {
             println!();
