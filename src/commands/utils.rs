@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{ Path, PathBuf };
 
-use crate::error::{ CommandError, ShellError, strerror };
+use crate::error::{ ShellError, strerror };
 
 /// True if `path` is `base` itself or nested inside it.
 pub fn is_inside_or_same(path: &Path, base: &Path) -> bool {
