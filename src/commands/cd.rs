@@ -9,7 +9,7 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
         0 => home_dir()?,
         1 => resolve_arg(&args[0])?,
         _ => {
-            return Err(ShellError::one("cd", "too many arguments"));
+            return Err(ShellError::with_hint("cd", "too many arguments", "usage: cd [directory]"));
         }
     };
 

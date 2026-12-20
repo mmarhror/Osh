@@ -4,13 +4,6 @@ mod commands;
 mod error;
 
 use std::io;
-use shell::{ BOLD, RESET };
-
-const RED: &str = "\x1b[38;2;224;108;117m";
-
-fn display_error(msg: &str) {
-    eprintln!("{BOLD}{RED}ERROR{RESET}: {msg}")
-}
 
 fn main() {
     let mut stdout = io::stdout();
@@ -19,7 +12,7 @@ fn main() {
     // shell::install_signal_handler();
 
     if let Err(e) = shell::reset(&mut stdout) {
-        display_error(&format!("Failed to reset terminal: {}", e));
+        eprintln!("{}", error::ShellError::one("osh", &format!("cannot reset terminal: {}", error::strerror(&e))));
         return;
     }
 

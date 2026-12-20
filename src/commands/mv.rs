@@ -6,19 +6,12 @@ use crate::error::{ CommandError, ShellError, strerror };
 
 pub fn run(args: Vec<String>) -> Result<(), ShellError> {
     if args.len() < 2 {
-        return Err(ShellError::one("mv", "missing file operand"));
+        return Err(ShellError::with_hint("mv", "missing file operand", "usage: mv <source>... <destination>"));
     }
 
     let dest = Path::new(args.last().unwrap());
     let srcs = &args[..args.len() - 1];
-    let dest_is_dir = fs
-        ::metadata(dest)
-        .map(|m| m.is_dir())
-        .unwrap_or(false);
-
-    if srcs.len() > 1 && !dest_is_dir {
-        return Err(ShellError::one("mv", &format!("target '{}': Not a directory", dest.display())));
-    }
+    let dest_is_dir = util::check_dest_is_dir("mv", dest, srcs.len())?;
 
     let mut errors = Vec::new();
 

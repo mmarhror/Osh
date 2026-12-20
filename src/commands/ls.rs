@@ -48,7 +48,7 @@ impl Flags {
                         }
                         _ => {
                             return Err(
-                                ShellError::one("ls", &format!("Invalid option: '-{}'", ch))
+                                ShellError::with_hint("ls", &format!("invalid option '-{}'", ch), "usage: ls [-l] [-a] [-F] [path]...")
                             );
                         }
                     }

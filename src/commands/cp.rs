@@ -6,11 +6,15 @@ use crate::error::{ CommandError, ShellError, strerror };
 
 pub fn run(args: Vec<String>) -> Result<(), ShellError> {
     if args.is_empty() {
-        return Err(ShellError::one("cp", "missing file operand"));
+        return Err(ShellError::with_hint("cp", "missing file operand", "usage: cp <source>... <destination>"));
     }
     if args.len() < 2 {
         return Err(
-            ShellError::one("cp", &format!("missing destination file operand after '{}'", args[0]))
+            ShellError::with_hint(
+                "cp",
+                &format!("missing destination after '{}'", args[0]),
+                "usage: cp <source>... <destination>"
+            )
         );
     }
 
@@ -39,10 +43,8 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
         if let Ok(meta) = fs::metadata(src_path) {
             if meta.is_dir() {
                 errors.push(
-                    CommandError::new(
-                        "cp",
-                        &format!("-r not specified; omitting directory '{}'", src)
-                    )
+                    CommandError::new("cp", &format!("omitting directory '{}'", src))
+                        .hint("cp copies files only; use 'mv' to move a directory")
                 );
                 continue;
             }

@@ -22,13 +22,13 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
         for flag in flags.chars() {
             match flag {
                 'r' | 'R' => recursive = true,
-                _ => return Err(ShellError::one("rm", &format!("invalid option -- '{}'", flag))),
+                _ => return Err(ShellError::with_hint("rm", &format!("invalid option '-{}'", flag), "usage: rm [-r] <path>...")),
             }
         }
     }
 
     if paths.is_empty() {
-        return Err(ShellError::one("rm", "missing operand"));
+        return Err(ShellError::with_hint("rm", "missing operand", "usage: rm [-r] <path>..."));
     }
 
     let mut errors: Vec<CommandError> = Vec::new();
@@ -45,7 +45,8 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
 
         if meta.is_dir() {
             if !recursive {
-                errors.push(CommandError::new("rm", &format!("cannot remove '{}': Is a directory", path)));
+                errors.push(CommandError::new("rm", &format!("cannot remove '{}': Is a directory", path))
+                    .hint(&format!("use 'rm -r {}' to remove it and everything inside", path)));
                 continue;
             }
             

@@ -42,7 +42,13 @@ pub fn check_dest_is_dir(cmd: &str, dest: &Path, src_count: usize) -> Result<boo
             Ok(_) => "Not a directory".to_string(),
             Err(e) => strerror(e),
         };
-        return Err(ShellError::one(cmd, &format!("target '{}': {}", dest.display(), reason)));
+        return Err(
+            ShellError::with_hint(
+                cmd,
+                &format!("target '{}': {}", dest.display(), reason),
+                "with several sources, the last argument must be an existing directory"
+            )
+        );
     }
 
     Ok(dest_is_dir)
