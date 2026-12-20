@@ -1,4 +1,4 @@
-# 0-Shell
+# Osh
 
 A minimalist Unix-like shell written in Rust. It uses only the Rust standard
 library and `libc` for native system calls — it never spawns external
@@ -54,7 +54,7 @@ no `-p`.
 ## Project Structure
 
 ```
-0-Shell/
+Osh/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── README.md
