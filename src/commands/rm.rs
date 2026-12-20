@@ -14,10 +14,16 @@ pub fn run(args: Vec<String>) -> Result<(), ShellError> {
     let mut paths = Vec::new();
 
     for arg in &args {
-        if arg == "-r" || arg == "-R" {
-            recursive = true;
-        } else {
+        let Some(flags) = arg.strip_prefix('-').filter(|flags| !flags.is_empty()) else {
             paths.push(arg.clone());
+            continue;
+        };
+        // Grouped flags like `-rR`; anything else is rejected instead of treated as a path.
+        for flag in flags.chars() {
+            match flag {
+                'r' | 'R' => recursive = true,
+                _ => return Err(ShellError::one("rm", &format!("invalid option -- '{}'", flag))),
+            }
         }
     }
 
